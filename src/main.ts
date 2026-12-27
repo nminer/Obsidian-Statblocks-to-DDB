@@ -13,6 +13,7 @@ import { StatblockPickerModal } from "./pickerModal";
 import { fillMagicItemCreateForm } from "./mappers/itemMapper";
 import { submitAndUploadItemImage } from "./mappers/itemMapper";
 import { resolveVaultImagePath } from "./imageUploader";
+import { fillAndSaveMonsterForm } from "./mappers/creatureMapper";
 
 export default class DndBeyondExporterPlugin extends Plugin {
 	private automator = new DdbAutomator();
@@ -110,27 +111,32 @@ export default class DndBeyondExporterPlugin extends Plugin {
 		}).open();
 	}
 
-	private async handleExport(statblock: ParsedStatblock, sourcePath: string): Promise<void> {
+private async handleExport(
+		statblock: ParsedStatblock,
+		sourcePath: string
+	): Promise<void> {
 		console.log("[DnDBeyond Exporter] Ready to export:", statblock);
 
 		try {
 			await this.automator.openForStatblock(statblock);
 
+			const imagePath = resolveVaultImagePath(
+				this.app,
+				statblock.image,
+				sourcePath
+			);
+
 			if (statblock.kind === "item") {
 				await fillMagicItemCreateForm(this.automator, statblock);
-				const imagePath = resolveVaultImagePath(
-					this.app,
-					statblock.image,
-					sourcePath
-				);
 				await submitAndUploadItemImage(this.automator, imagePath);
 				new Notice(`Created & saved Magic Item "${statblock.name}"`);
 			} else {
-				new Notice(`Opened D&D Beyond Monster form for "${statblock.name}"`);
+				await fillAndSaveMonsterForm(this.automator, statblock, imagePath);
+				new Notice(`Created & saved Monster "${statblock.name}"`);
 			}
 		} catch (err) {
 			console.error("[DnDBeyond Exporter]", err);
 			new Notice(`Export failed: ${(err as Error).message}`);
 		}
-	}
+	}s
 }
