@@ -1,118 +1,156 @@
-# Obsidian Sample Plugin
+# Statblock to D&D Beyond Exporter
 
-This is a sample plugin for Obsidian (https://obsidian.md).
+A **desktop-only** Obsidian plugin that parses [Fantasy Statblocks](https://github.com/javalent/obsidian-statblocks) YAML blocks (`statblock` code fences) and automates creating **Magic Items** and **Monsters** in D&D Beyond Homebrew.
 
-This project uses TypeScript to provide type checking and documentation.
-The repo depends on the latest plugin API (obsidian.d.ts) in TypeScript Definition format, which contains TSDoc comments describing what it does.
+It drives a standalone Chrome or Microsoft Edge window via the Chrome DevTools Protocol (CDP), preserving your D&D Beyond login session between exports.
 
-This sample plugin demonstrates some of the basic functionality the plugin API can do.
+---
 
-- Adds a ribbon icon, which shows a Notice when clicked.
-- Adds a command "Open modal (simple)" which opens a Modal.
-- Adds a plugin setting tab to the settings page.
-- Registers a global click event and outputs a Notice on click.
-- Registers a global interval which logs 'setInterval' to the console.
+## Features
 
-## First time developing plugins?
+- **Right-click & Command Palette export:** Export from the active editor, File Explorer, or Command Palette with **Export statblock to D&D Beyond**.
+- **Multi-statblock picker:** Notes with multiple statblocks open a modal so you can pick which entry to export.
+- **Magic Item pipeline:**
+  - Automatically clicks **Create from Scratch** and dismisses first-time/confirmation popups.
+  - Selects **Base Item Type** before dependent dropdowns (**Magic Item Type**, **Base Weapon**, **Base Armor**) to satisfy D&D Beyond validation.
+  - Converts Markdown `effect` and `flavor` fields into HTML for the TinyMCE editor.
+  - Resizes and uploads your vault image to both `#field-avatar` and `#field-large-avatar`, then saves.
+- **Monster pipeline:**
+  - Fills core identity (`#field-Name`, version, type, subtype, size, alignment, CR), AC, passive perception, HP/hit dice, ability scores, and languages.
+  - Populates Select2 multi-selects for saving throws, damage vulnerabilities/resistances/immunities, and condition immunities.
+  - Overwrites **Traits**, **Actions**, **Bonus Actions**, **Reactions**, **Legendary Actions**, **Mythic Actions**, and **Lair** TinyMCE fields—clearing D&D Beyond's prefilled placeholder text whenever a section is empty.
+  - Resizes and uploads your vault image to both `#field-avatar` and `#field-large-avatar`, then saves.
+- **Automatic image resizing:** Shrinks images using an offscreen HTML5 `<canvas>` (`#field-avatar` capped at 512 px; `#field-large-avatar` resized when over approximately 4 MB) to stay under D&D Beyond's 5 MB upload cap. Temporary JPEG files are deleted after saving.
 
-Quick starting guide for new plugin devs:
+---
 
-- Check if [someone already developed a plugin for what you want](https://obsidian.md/plugins)! There might be an existing plugin similar enough that you can partner up with.
-- Make a copy of this repo as a template with the "Use this template" button (login to GitHub if you don't see it).
-- Clone your repo to a local development folder. For convenience, you can place this folder in your `.obsidian/plugins/your-plugin-name` folder.
-- Install NodeJS, then run `npm i` in the command line under your repo folder.
-- Run `npm run dev` to compile your plugin from `src/main.ts` to `main.js`.
-- Make changes to `src/main.ts` (or create new `.ts` files). Those changes should be automatically compiled into `main.js`.
-- Reload Obsidian to load the new version of your plugin.
-- Enable plugin in settings window.
-- For updates to the Obsidian API run `npm update` in the command line under your repo folder.
+## Requirements
 
-## Releasing new releases
+- **Obsidian Desktop** (Windows, macOS, or Linux — `isDesktopOnly: true`).
+- **Google Chrome** or **Microsoft Edge** installed locally for CDP automation.
+- A **D&D Beyond** account (signed in inside the automated browser window on first run).
+- For building from source: **Node.js** and **Git**.
 
-This template includes a GitHub Actions workflow, [`.github/workflows/release.yml`](.github/workflows/release.yml), that builds your plugin and drafts a release whenever you push a tag.
+---
 
-- If your new release needs a newer version of Obsidian, update `minAppVersion` in `manifest.json` first.
-- Run `npm version patch`, `npm version minor` or `npm version major`. This bumps the version in `package.json` and `manifest.json`, and adds the new version to `versions.json` so older versions of Obsidian can download a compatible older version of your plugin.
-- `npm version` also commits these changes and tags the commit with the new version, such as `1.0.1`, so you don't need to create the tag yourself. The tag has no `v` prefix, because `.npmrc` sets `tag-version-prefix=""`.
-- Push the commit and the tag, for example `git push` and then `git push origin 1.0.1`.
-- The workflow then builds `main.js`, creates a [build provenance attestation](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations/using-artifact-attestations-to-establish-provenance-for-builds) for `main.js` and `styles.css` (if present), and creates a draft GitHub release with `manifest.json`, `main.js` and `styles.css` attached.
-- Open the draft on your repo's Releases page, add release notes, and publish it.
+## Installation
 
-Users can check that a release file was built by your workflow from your repository with `gh attestation verify main.js --repo <owner>/<repo>`. Artifact attestations are available for public repositories.
+### From a built plugin folder
 
-If you do not use GitHub Actions, you can release by hand instead:
+1. Create a folder named `statblock-to-dndb` inside your vault's `.obsidian/plugins/` directory.
+2. Copy `main.js`, `manifest.json`, and `styles.css` (if present) into that folder.
+3. Open Obsidian → **Settings → Community plugins**, reload plugins, and enable **Statblock to D&D Beyond Exporter**.
 
-- Update the version in `manifest.json` and add it to `versions.json` (or run `npm version` as above).
-- Run `npm run build`.
-- Create a new GitHub release using your new version number as the "Tag version". Use the exact version number, don't include a prefix `v`. See here for an example: https://github.com/obsidianmd/obsidian-sample-plugin/releases
-- Upload the files `manifest.json`, `main.js`, `styles.css` as binary attachments. Note: The manifest.json file must be in two places, first the root path of your repository and also in the release.
-- Publish the release.
+### Building from source
 
-## Adding your plugin to the community plugin list
-
-- Check the [plugin guidelines](https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines).
-- Publish an initial version.
-- Make sure you have a `README.md` file in the root of your repo.
-- Make a pull request at https://github.com/obsidianmd/obsidian-releases to add your plugin.
-
-## How to use
-
-- Clone this repo.
-- Make sure your NodeJS is at least v18 (`node --version`).
-- `npm i` to install dependencies.
-- `npm run dev` to start compilation in watch mode.
-
-## Manually installing the plugin
-
-- Copy over `main.js`, `styles.css`, `manifest.json` to your vault `VaultFolder/.obsidian/plugins/your-plugin-id/`.
-
-## Improve code quality with eslint
-
-- [ESLint](https://eslint.org/) is a tool that analyzes your code to quickly find problems. You can run ESLint against your plugin to find common bugs and ways to improve your code.
-- This project already has eslint preconfigured, you can invoke a check by running`npm run lint`
-- Together with a custom eslint [plugin](https://github.com/obsidianmd/eslint-plugin) for Obsidan specific code guidelines.
-- A GitHub action is preconfigured to automatically lint every commit on all branches.
-
-## Document your code with TSDoc
-
-- The sample code documents its classes, functions and settings with [TSDoc](https://tsdoc.org/) comments (`/** ... */`).
-- Your editor shows these comments when you hover over a name or pick it from autocomplete, the same way it shows the documentation in `obsidian.d.ts`.
-- You can document your own code the same way if you like. It is optional, and most helpful where a name alone does not explain what something does.
-
-## Funding URL
-
-You can include funding URLs where people who use your plugin can financially support it.
-
-The simple way is to set the `fundingUrl` field to your link in your `manifest.json` file:
-
-```json
-{
-	"fundingUrl": "https://buymeacoffee.com"
-}
+```bash
+git clone <your-repo-url>
+cd statblock-to-dndb
+npm install
+npm run build
 ```
 
-If you have multiple URLs, you can also do:
+For active development, run `npm run dev` and optionally pair it with the Hot Reload community plugin in a test vault.
 
-```json
-{
-	"fundingUrl": {
-		"Buy Me a Coffee": "https://buymeacoffee.com",
-		"GitHub Sponsor": "https://github.com/sponsors",
-		"Patreon": "https://www.patreon.com/"
-	}
-}
+---
+
+## Usage
+
+1. Open or right-click a note containing one or more `statblock` YAML code fences.
+2. Choose **Export statblock to D&D Beyond** from the editor menu, File Explorer menu, or Command Palette.
+3. If the note has multiple statblocks, select the one you want in the picker modal.
+4. On your first run, the plugin launches a standalone Chrome or Edge window using `--remote-debugging-port=9222` and a persistent profile directory at `~/.obsidian-ddb-exporter`.
+5. Log in to D&D Beyond inside that window when prompted.
+   Your session stays saved for future exports.
+6. Wait for the plugin to fill the form, upload resized images (if an `image:` file is found in your vault), and click **Save Changes**.
+
+---
+
+## Statblock Notes
+
+### Magic Items
+
+```yaml
+layout: 5e Item
+name: Pulsing Wisp Heart
+type: Wondrous Item
+rarity: Uncommon
+attunement: "No"
+image: Wisp Heart.jpg
+effect: |
+  A translucent, pale-blue sphere of condensed spiritual energy.
 ```
 
-## API Documentation
+- `image:` supports plain filenames (`Wisp Heart.jpg`) and wikilinks (`[[Wisp Heart.jpg]]`). Files are resolved through Obsidian's metadata cache relative to the source note.
+- Standard **Base Item Type** handling maps Weapon and Armor to their subtypes; other types default to Item plus the matching **Magic Item Type** (for example, Wondrous Item, Potion, Scroll, Ring, Rod, Staff, or Wand).
 
-See https://docs.obsidian.md
+### Monsters
 
-## Contributing to this sample plugin
+Parsed with standard Fantasy Statblocks YAML fields:
 
-Only collaborators can open pull requests in this repository. To propose a change:
+- `name`
+- `size`
+- `type` and subtype
+- `alignment`
+- `CR`
+- `AC`
+- `HP` and hit dice
+- Ability scores
+- Saving throws
+- Damage and condition adjustments
+- Languages
+- Traits
+- Actions
+- Bonus actions
+- Reactions
+- Legendary actions
+- Mythic actions
+- Lair actions
 
-1. Fork the repository and commit the change on a branch in your fork.
-2. [Open an issue](https://github.com/obsidianmd/obsidian-sample-plugin/issues/new) that explains the change and why it is needed, and links your branch or commit.
-3. A maintainer reviews the proposal and, if it is accepted, lands the change.
+Empty sections are intentionally cleared so D&D Beyond's default template text is not saved onto your monster.
 
-If you created your plugin from this template, remove this section from your README.
+---
+
+## Project Structure
+
+~~~text
+main.ts                        # Plugin entry point, menus, Command Palette, export orchestration
+src/
+  parser.ts                    # Parses statblock YAML into item or creature models
+  pickerModal.ts               # Modal to select a statblock when a note has multiple
+  ddbAutomator.ts              # Chrome/Edge CDP connection, navigation, form & TinyMCE helpers
+  ddbSelectors.ts              # CSS selectors for D&D Beyond Magic Item and Monster forms
+  imageUploader.ts             # Vault path resolution & offscreen <canvas> image resizer
+  mappers/
+    itemMapper.ts              # Magic Item form filler, image uploader, and save logic
+    creatureMapper.ts          # Monster form filler, Select2 multi-selects, boilerplate clearing
+~~~
+
+---
+
+## Troubleshooting
+
+### Image not found in vault
+
+Obsidian console: `Ctrl+Shift+I` on Windows/Linux or `Cmd+Option+I` on macOS.
+
+Confirm that the image file exists inside the vault and matches the exact filename in the statblock's `image:` field, including its spelling and extension.
+
+### D&D Beyond 500 Internal Server Error on save
+
+This is usually caused by a multipart upload exceeding the 5 MB limit or submitting before image processing finishes.
+
+- Verify that resized temporary files are being generated in `src/imageUploader.ts`.
+- Increase the post-upload delay in the mapper if your connection is slow.
+
+### Browser won't connect or login prompt loops
+
+Close any stray Chrome or Edge window using port `9222`, then re-run the export.
+
+Session cookies are stored in `~/.obsidian-ddb-exporter`.
+
+### Transparent PNG backgrounds turn black
+
+The canvas resizer exports temporary files as JPEG (`image/jpeg`), which does not preserve alpha transparency.
+
+Switch the output format to PNG if you need transparent avatars.
