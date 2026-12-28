@@ -75,24 +75,6 @@ export default class DndBeyondExporterPlugin extends Plugin {
 		this.automator.close();
 	}
 
-	private exportFromMarkdown(markdown: string): void {
-		const statblocks = parseStatblocks(markdown);
-
-		if (statblocks.length === 0) {
-			new Notice("No statblocks found in this note.");
-			return;
-		}
-
-		if (statblocks.length === 1) {
-			this.handleExport(statblocks[0]);
-			return;
-		}
-
-		new StatblockPickerModal(this.app, statblocks, (chosen) => {
-			this.handleExport(chosen);
-		}).open();
-	}
-
 	private exportFromMarkdown(markdown: string, sourcePath: string): void {
 		const statblocks = parseStatblocks(markdown);
 

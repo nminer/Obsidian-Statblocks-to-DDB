@@ -1,7 +1,10 @@
 import { DdbAutomator } from "../ddbAutomator";
 import { DDB_SELECTORS } from "../ddbSelectors";
 import { ParsedItemStatblock } from "../parser";
-import {cleanupTempFile, createResizedImageTempFile} from "../imageUploader";
+import {
+	cleanupTempFile,
+	createResizedImageTempFile,
+} from "../imageUploader";
 
 const S = DDB_SELECTORS.magicItem;
 
@@ -63,7 +66,7 @@ export async function fillMagicItemCreateForm(
 		}
 	}
 
-    // Attunement & Attunement Description
+	// Attunement & Attunement Description
 	await automator.setCheckbox(S.requiresAttunement, item.attunement);
 	if (item.attunement && item.attunementDescription) {
 		await delay(200); // wait for D&D Beyond to enable the text field
@@ -83,7 +86,7 @@ export async function fillMagicItemCreateForm(
 
 /**
  * Submits the Create form, waits for redirect to the edit page,
- * dismisses the created popup, uploads the large avatar image, and saves.
+ * dismisses the created popup, fills additional info, uploads resized images, and saves.
  */
 export async function submitAndUploadItemImage(
 	automator: DdbAutomator,
@@ -113,7 +116,7 @@ export async function submitAndUploadItemImage(
 	await automator.dismissWelcomeModalIfPresent();
 	await delay(500);
 
-    // 3. Fill Attunement & Additional Information (Weight & Charges)
+	// 3. Fill Attunement & Additional Information (Weight & Charges)
 	await automator.setCheckbox(S.requiresAttunement, item.attunement);
 	if (item.attunement && item.attunementDescription) {
 		await delay(200);
@@ -150,27 +153,67 @@ export async function submitAndUploadItemImage(
 	}
 
 	// 4. Upload resized Avatar + Large Avatar (keeps combined request under 5 MB)
-	// ...keep your existing image resize/upload loop here...
+	const tempFilesToClean: string[] = [];
+
+	if (absoluteImagePath) {
+		try {
+			const smallAvatar = await createResizedImageTempFile(absoluteImagePath, {
+				maxDimension: 512,
+				quality: 0.85,
+			});
+			if (smallAvatar.isTemp) tempFilesToClean.push(smallAvatar.path);
+
+			const largeAvatar = await createResizedImageTempFile(absoluteImagePath, {
+				maxDimension: 1400,
+				quality: 0.85,
+				maxBytes: 4 * 1024 * 1024, // leave room for the small avatar
+			});
+			if (largeAvatar.isTemp) tempFilesToClean.push(largeAvatar.path);
+
+			const targets = [
+				{ selector: S.avatarFileInput, filePath: smallAvatar.path, waitMs: 2000 },
+				{ selector: S.largeAvatarFileInput, filePath: largeAvatar.path, waitMs: 5000 },
+			];
+
+			for (const { selector, filePath, waitMs } of targets) {
+				try {
+					await automator.waitForSelector(selector, 10_000);
+					await automator.uploadFile(selector, filePath);
+					await automator.evalInPage(`(() => {
+						const el = document.querySelector(${JSON.stringify(selector)});
+						if (el) {
+							el.dispatchEvent(new Event("change", { bubbles: true }));
+							el.dispatchEvent(new Event("input", { bubbles: true }));
+						}
+					})()`);
+					console.log(`[DnDBeyond Exporter] Uploaded ${selector}:`, filePath);
+					await delay(waitMs);
+				} catch (err) {
+					console.warn(`[DnDBeyond Exporter] Failed uploading ${selector}:`, err);
+				}
+			}
+		} catch (err) {
+			console.warn("[DnDBeyond Exporter] Image resize/upload failed:", err);
+		}
+	} else {
+		console.log("[DnDBeyond Exporter] Skipping image upload (no vault path resolved)");
+	}
 
 	// 5. Click Save Changes & clean up temp files
-	// ...keep your existing save & cleanup logic here...
-}
-
-	// 4. Click Save Changes
 	const saved =
 		(await automator.clickButtonByText("Save Changes")) ||
 		(await automator.clickButtonByText("Save"));
-    
-    if (tempFilesToClean.length > 0) {
-		await delay(2000);
-		for (const tmp of tempFilesToClean) {
-			cleanupTempFile(tmp);
-		}
-	}
 
 	console.log("[DnDBeyond Exporter] Clicked Save Changes:", saved);
 	if (!saved) {
 		console.warn("[DnDBeyond Exporter] Could not auto-click Save Changes.");
+	}
+
+	if (tempFilesToClean.length > 0) {
+		await delay(2000);
+		for (const tmp of tempFilesToClean) {
+			cleanupTempFile(tmp);
+		}
 	}
 }
 
@@ -190,6 +233,10 @@ function normalizeDdbMagicItemType(baseType: string): string {
 
 function buildDescriptionHtml(item: ParsedItemStatblock): string {
 	const sections: string[] = [];
+
+	if (item.value) {
+		sections.push(`<p><strong>Value:</strong> ${escapeHtml(item.value)}</p>`);
+	}
 
 	if (item.damage) {
 		sections.push(`<p><strong>Damage:</strong> ${escapeHtml(item.damage)}</p>`);
