@@ -26,22 +26,26 @@ export interface BaseStatblock {
 }
 
 export interface ParsedItemStatblock extends BaseStatblock {
-	kind: "item";
-	layout?: string;
-	rawType: string;
-	/** e.g. "Weapon", "Wondrous Item", "Potion", "Scroll", "Adventuring Gear" */
+kind: "item";
+	name: string;
 	baseType: string;
-	/** e.g. "Longsword", "Consumable", "Longbow" */
 	subtype?: string;
-	rarity: string;
+	rarity?: string;
 	attunement: boolean;
-	source?: string;
+	attunementDescription?: string;
 	weight?: string;
-	weightValue?: number;
 	value?: string;
 	damage?: string;
-	effect: string;
+	charges?: number;
+	chargeResetCondition?: string;
+	chargeResetDescription?: string;
+	effect?: string;
 	flavor?: string;
+	source?: string;
+	image?: string;
+    layout?: string;
+	rawType: string;
+	weightValue?: number;
 }
 
 export interface ParsedCreatureStatblock extends BaseStatblock {
@@ -158,6 +162,7 @@ function normalizeItem(
 	const rawType = asString(data.type) ?? "Wondrous Item";
 	const { base, sub } = splitParenthetical(rawType);
 	const weight = asString(data.weight);
+	const attunementInfo = parseAttunement(data.attunement);
 
 	return {
 		kind: "item",
@@ -170,12 +175,20 @@ function normalizeItem(
 		baseType: base,
 		subtype: sub,
 		rarity: asString(data.rarity) ?? "Common",
-		attunement: parseBoolean(data.attunement),
+		attunement: attunementInfo.attunement,
+		attunementDescription: attunementInfo.attunementDescription,
 		source: asString(data.source),
 		weight,
 		weightValue: parseLeadingNumber(weight),
 		value: asString(data.value),
 		damage: asString(data.damage),
+		charges: asNumber(data.charges),
+		chargeResetCondition: asString(
+			data.chargeResetCondition ?? data.charge_reset_condition
+		),
+		chargeResetDescription: asString(
+			data.chargeResetDescription ?? data.charge_reset_description
+		),
 		effect: asString(data.effect) ?? "",
 		flavor: asString(data.flavor),
 	};

@@ -62,7 +62,7 @@ export async function fillAndSaveMonsterForm(
 	}
 
 	const passiveMatch = creature.senses?.match(/passive\s+perception\s+(\d+)/i);
-	if (passiveMatch) {
+	if (passiveMatch?.[1] !== undefined) {
 		await automator.setInputValue(S.passivePerception, passiveMatch[1]);
 	}
 
@@ -333,8 +333,8 @@ function parseHitDice(
 	const match = raw.replace(/\s+/g, "").match(/^(\d+)(d\d+)([+-]\d+)?$/i);
 	if (!match) return null;
 	return {
-		count: match[1],
-		die: match[2].toLowerCase(),
+		count: match[1]!,
+		die: match[2]!.toLowerCase(),
 		modifier: match[3] ? match[3].replace(/^\+/, "") : undefined,
 	};
 }

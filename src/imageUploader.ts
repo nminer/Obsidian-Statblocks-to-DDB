@@ -16,8 +16,7 @@ export function resolveVaultImagePath(
 		.replace(/^!\[\[/, "")
 		.replace(/^\[\[/, "")
 		.replace(/\]\]$/, "")
-		.split("|")[0]
-		.trim();
+		.split("|")[0]?.trim() ?? "";
 
 	if (!cleaned) return null;
 
@@ -41,13 +40,16 @@ export interface ResizeOptions {
 	maxDimension?: number;
 	/** JPEG quality from 0 to 1 */
 	quality?: number;
-	/** If true, returns the original path unchanged when already below maxBytes */
+	/** Returns the original path unchanged when already below maxBytes (skipped if watermarkText is set) */
 	maxBytes?: number;
+	/** Optional text watermark drawn centered over the image (e.g. "?") */
+	watermarkText?: string;
 }
 
 /**
- * Resizes an image using an offscreen <canvas>, writes a temporary JPEG file,
- * and returns its absolute path. Call cleanupTempFile() after uploading.
+ * Resizes an image using an offscreen <canvas>, optionally draws a watermark,
+ * writes a temporary JPEG file, and returns its absolute path.
+ * Call cleanupTempFile() after uploading.
  */
 export async function createResizedImageTempFile(
 	absoluteImagePath: string,
@@ -57,6 +59,7 @@ export async function createResizedImageTempFile(
 		maxDimension = 512,
 		quality = 0.85,
 		maxBytes = 0,
+		watermarkText,
 	} = options;
 
 	const req = (window as unknown as {
@@ -77,7 +80,12 @@ export async function createResizedImageTempFile(
 		extname(p: string): string;
 	};
 
-	if (maxBytes > 0 && fs.statSync(absoluteImagePath).size <= maxBytes) {
+	// Only skip re-encoding when no watermark is requested
+	if (
+		!watermarkText &&
+		maxBytes > 0 &&
+		fs.statSync(absoluteImagePath).size <= maxBytes
+	) {
 		return { path: absoluteImagePath, isTemp: false };
 	}
 
@@ -108,9 +116,16 @@ export async function createResizedImageTempFile(
 
 	ctx.drawImage(img, 0, 0, width, height);
 
+	if (watermarkText) {
+		drawWatermark(ctx, width, height, watermarkText);
+	}
+
 	const outDataUrl = canvas.toDataURL("image/jpeg", quality);
 	const base64Data = outDataUrl.replace(/^data:image\/jpeg;base64,/, "");
-	const tempPath = path.join(os.tmpdir(), `ddb-upload-${Date.now()}-${Math.round(Math.random() * 1e5)}.jpg`);
+	const tempPath = path.join(
+		os.tmpdir(),
+		`ddb-upload-${Date.now()}-${Math.round(Math.random() * 1e5)}.jpg`
+	);
 
 	fs.writeFileSync(tempPath, Buffer.from(base64Data, "base64"));
 	return { path: tempPath, isTemp: true };
@@ -132,6 +147,33 @@ export function cleanupTempFile(filePath: string): void {
 	} catch {
 		// Ignore cleanup errors
 	}
+}
+
+function drawWatermark(
+	ctx: CanvasRenderingContext2D,
+	width: number,
+	height: number,
+	text: string
+): void {
+	const fontSize = Math.round(Math.min(width, height) * 0.65);
+
+	ctx.save();
+	ctx.font = `bold ${fontSize}px sans-serif`;
+	ctx.textAlign = "center";
+	ctx.textBaseline = "middle";
+
+	const x = width / 2;
+	const y = height / 2;
+
+	// Dark outline so the "?" stays readable on light backgrounds
+	ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.06));
+	ctx.strokeStyle = "rgba(0, 0, 0, 0.55)";
+	ctx.strokeText(text, x, y);
+
+	// Translucent white fill
+	ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+	ctx.fillText(text, x, y);
+	ctx.restore();
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {

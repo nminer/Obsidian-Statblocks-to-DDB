@@ -10,10 +10,16 @@ import {
 import { DdbAutomator } from "./ddbAutomator";
 import { hasStatblocks, parseStatblocks, ParsedStatblock } from "./parser";
 import { StatblockPickerModal } from "./pickerModal";
-import { fillMagicItemCreateForm } from "./mappers/itemMapper";
-import { submitAndUploadItemImage } from "./mappers/itemMapper";
+import {
+	fillMagicItemCreateForm,
+	submitAndUploadItemImage,
+} from "./mappers/itemMapper";
 import { resolveVaultImagePath } from "./imageUploader";
 import { fillAndSaveMonsterForm } from "./mappers/creatureMapper";
+
+interface ExportOptions {
+	unidentified?: boolean;
+}
 
 export default class DndBeyondExporterPlugin extends Plugin {
 	private automator = new DdbAutomator();
@@ -22,14 +28,29 @@ export default class DndBeyondExporterPlugin extends Plugin {
 		// 1. Right-click inside an open note's editor
 		this.registerEvent(
 			this.app.workspace.on("editor-menu", (menu: Menu, editor: Editor) => {
-				if (!hasStatblocks(editor.getValue())) return;
+				const content = editor.getValue();
+				if (!hasStatblocks(content)) return;
+
+				const file = this.app.workspace.getActiveFile();
+				const sourcePath = file?.path ?? "";
 
 				menu.addItem((item) => {
-					item.setTitle("Export statblock to D&D Beyond")
+					item
+						.setTitle("Export statblock to D&D Beyond")
 						.setIcon("upload")
 						.onClick(() => {
-							const file = this.app.workspace.getActiveFile();
-							this.exportFromMarkdown(editor.getValue(), file?.path ?? "");
+							this.exportFromMarkdown(content, sourcePath);
+						});
+				});
+
+				menu.addItem((item) => {
+					item
+						.setTitle("Export item as Unidentified to D&D Beyond")
+						.setIcon("help-circle")
+						.onClick(() => {
+							this.exportFromMarkdown(content, sourcePath, {
+								unidentified: true,
+							});
 						});
 				});
 			})
@@ -50,17 +71,30 @@ export default class DndBeyondExporterPlugin extends Plugin {
 				}
 
 				menu.addItem((item) => {
-					item.setTitle("Export statblock to D&D Beyond")
+					item
+						.setTitle("Export statblock to D&D Beyond")
 						.setIcon("upload")
 						.onClick(async () => {
 							const content = await this.app.vault.cachedRead(file);
 							this.exportFromMarkdown(content, file.path);
 						});
 				});
+
+				menu.addItem((item) => {
+					item
+						.setTitle("Export item as Unidentified to D&D Beyond")
+						.setIcon("help-circle")
+						.onClick(async () => {
+							const content = await this.app.vault.cachedRead(file);
+							this.exportFromMarkdown(content, file.path, {
+								unidentified: true,
+							});
+						});
+				});
 			})
 		);
 
-		// 3. Optional Command Palette command
+		// 3. Command Palette commands
 		this.addCommand({
 			id: "export-statblock-to-dndbeyond",
 			name: "Export statblock to D&D Beyond",
@@ -69,13 +103,27 @@ export default class DndBeyondExporterPlugin extends Plugin {
 				this.exportFromMarkdown(editor.getValue(), file?.path ?? "");
 			},
 		});
+
+		this.addCommand({
+			id: "export-statblock-unidentified-to-ddb",
+			name: "Export item statblock as Unidentified to D&D Beyond",
+			editorCallback: (editor: Editor, view) => {
+				const content = editor.getValue();
+				const sourcePath = view.file?.path ?? "";
+				this.exportFromMarkdown(content, sourcePath, { unidentified: true });
+			},
+		});
 	}
 
 	onunload(): void {
 		this.automator.close();
 	}
 
-	private exportFromMarkdown(markdown: string, sourcePath: string): void {
+	private exportFromMarkdown(
+		markdown: string,
+		sourcePath: string,
+		options: ExportOptions = {}
+	): void {
 		const statblocks = parseStatblocks(markdown);
 
 		if (statblocks.length === 0) {
@@ -83,21 +131,34 @@ export default class DndBeyondExporterPlugin extends Plugin {
 			return;
 		}
 
-		if (statblocks.length === 1) {
-			this.handleExport(statblocks[0], sourcePath);
+		// When exporting as Unidentified, only allow item statblocks
+		const candidates = options.unidentified
+			? statblocks.filter((sb) => sb.kind === "item")
+			: statblocks;
+
+		if (candidates.length === 0) {
+			new Notice("No item statblocks found to export as Unidentified.");
 			return;
 		}
 
-		new StatblockPickerModal(this.app, statblocks, (chosen) => {
-			this.handleExport(chosen, sourcePath);
+		// Single statblock on the page -> export immediately
+		if (candidates.length === 1) {
+			void this.handleExport(candidates[0]!, sourcePath, options);
+			return;
+		}
+
+		// Multiple statblocks -> open picker and forward options
+		new StatblockPickerModal(this.app, candidates, (chosen) => {
+			void this.handleExport(chosen, sourcePath, options);
 		}).open();
 	}
 
-private async handleExport(
+	private async handleExport(
 		statblock: ParsedStatblock,
-		sourcePath: string
+		sourcePath: string,
+		options: ExportOptions = {}
 	): Promise<void> {
-		console.log("[DnDBeyond Exporter] Ready to export:", statblock);
+		console.log("[DnDBeyond Exporter] Ready to export:", statblock, options);
 
 		try {
 			await this.automator.openForStatblock(statblock);
@@ -109,9 +170,15 @@ private async handleExport(
 			);
 
 			if (statblock.kind === "item") {
-				await fillMagicItemCreateForm(this.automator, statblock);
-				await submitAndUploadItemImage(this.automator, statblock, imagePath);
-				new Notice(`Created & saved Magic Item "${statblock.name}"`);
+				await fillMagicItemCreateForm(this.automator, statblock, options);
+				await submitAndUploadItemImage(
+					this.automator,
+					statblock,
+					imagePath,
+					options
+				);
+				const label = options.unidentified ? " (Unidentified)" : "";
+				new Notice(`Created & saved Magic Item "${statblock.name}"${label}`);
 			} else {
 				await fillAndSaveMonsterForm(this.automator, statblock, imagePath);
 				new Notice(`Created & saved Monster "${statblock.name}"`);
@@ -120,5 +187,5 @@ private async handleExport(
 			console.error("[DnDBeyond Exporter]", err);
 			new Notice(`Export failed: ${(err as Error).message}`);
 		}
-	}s
+	}
 }

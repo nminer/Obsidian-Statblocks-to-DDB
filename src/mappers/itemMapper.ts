@@ -1,12 +1,16 @@
 import { DdbAutomator } from "../ddbAutomator";
 import { DDB_SELECTORS } from "../ddbSelectors";
-import { ParsedItemStatblock } from "../parser";
 import {
 	cleanupTempFile,
 	createResizedImageTempFile,
 } from "../imageUploader";
+import { ParsedItemStatblock } from "../parser";
 
 const S = DDB_SELECTORS.magicItem;
+
+export interface ItemExportOptions {
+	unidentified?: boolean;
+}
 
 const DDB_MAGIC_ITEM_TYPE_VALUES: Record<string, string> = {
 	Potion: "3",
@@ -20,16 +24,26 @@ const DDB_MAGIC_ITEM_TYPE_VALUES: Record<string, string> = {
 
 export async function fillMagicItemCreateForm(
 	automator: DdbAutomator,
-	item: ParsedItemStatblock
+	item: ParsedItemStatblock,
+	options: ItemExportOptions = {}
 ): Promise<void> {
+	const unidentified = Boolean(options.unidentified);
 	await automator.waitForSelector(S.name, 20_000);
 
 	// Name & Version
-	await automator.setInputValue(S.name, item.name);
+	const displayName = unidentified
+		? `${item.name} (Unidentified)`
+		: item.name;
+	await automator.setInputValue(S.name, displayName);
 	await automator.setInputValue(S.version, "1.0");
 
-	// Rarity
-	if (item.rarity) {
+	// Rarity (dropdown cannot hold "?", so fall back to Unknown/Common if unidentified)
+	if (unidentified) {
+		const setUnknown = await automator.selectOption(S.rarity, "Unknown");
+		if (!setUnknown) {
+			await automator.selectOption(S.rarity, "Common");
+		}
+	} else if (item.rarity) {
 		await automator.selectOption(S.rarity, item.rarity);
 	}
 
@@ -66,18 +80,22 @@ export async function fillMagicItemCreateForm(
 		}
 	}
 
-	// Attunement & Attunement Description
-	await automator.setCheckbox(S.requiresAttunement, item.attunement);
-	if (item.attunement && item.attunementDescription) {
-		await delay(200); // wait for D&D Beyond to enable the text field
-		await automator.setInputValue(
-			S.attunementDescription,
-			item.attunementDescription
-		);
+	// Attunement & Attunement Description (hidden when unidentified)
+	if (unidentified) {
+		await automator.setCheckbox(S.requiresAttunement, false);
+	} else {
+		await automator.setCheckbox(S.requiresAttunement, item.attunement);
+		if (item.attunement && item.attunementDescription) {
+			await delay(200); // wait for D&D Beyond to enable the text field
+			await automator.setInputValue(
+				S.attunementDescription,
+				item.attunementDescription
+			);
+		}
 	}
 
 	// Description (TinyMCE WYSIWYG editor)
-	const html = buildDescriptionHtml(item);
+	const html = buildDescriptionHtml(item, baseTypeOption === "Weapon", options);
 	const setWysiwyg = await automator.setRichText(S.descriptionWysiwyg, html);
 	if (!setWysiwyg) {
 		await automator.setRichText(S.descriptionFallback, html);
@@ -91,8 +109,11 @@ export async function fillMagicItemCreateForm(
 export async function submitAndUploadItemImage(
 	automator: DdbAutomator,
 	item: ParsedItemStatblock,
-	absoluteImagePath: string | null
+	absoluteImagePath: string | null,
+	options: ItemExportOptions = {}
 ): Promise<void> {
+	const unidentified = Boolean(options.unidentified);
+
 	// 1. Click Create Magic Item
 	const clickedCreate =
 		(await automator.clickButtonByText("Create Magic Item")) ||
@@ -117,38 +138,44 @@ export async function submitAndUploadItemImage(
 	await delay(500);
 
 	// 3. Fill Attunement & Additional Information (Weight & Charges)
-	await automator.setCheckbox(S.requiresAttunement, item.attunement);
-	if (item.attunement && item.attunementDescription) {
-		await delay(200);
-		await automator.setInputValue(
-			S.attunementDescription,
-			item.attunementDescription
-		);
+	if (unidentified) {
+		await automator.setCheckbox(S.requiresAttunement, false);
+		await automator.setCheckbox(S.hasCharges, false);
+	} else {
+		await automator.setCheckbox(S.requiresAttunement, item.attunement);
+		if (item.attunement && item.attunementDescription) {
+			await delay(200);
+			await automator.setInputValue(
+				S.attunementDescription,
+				item.attunementDescription
+			);
+		}
+
+		if (item.charges && item.charges > 0) {
+			await automator.setCheckbox(S.hasCharges, true);
+			await delay(300); // wait for charge fields to unlock
+			await automator.setInputValue(S.numberOfCharges, String(item.charges));
+
+			if (item.chargeResetCondition) {
+				await automator.selectOption(
+					S.chargeResetCondition,
+					item.chargeResetCondition
+				);
+			}
+			if (item.chargeResetDescription) {
+				await automator.setInputValue(
+					S.chargeResetDescription,
+					item.chargeResetDescription
+				);
+			}
+		}
 	}
 
+	// Keep weight even when unidentified
 	if (item.weight) {
 		const numericWeight = item.weight.match(/(\d+(?:\.\d+)?)/)?.[1];
 		if (numericWeight) {
 			await automator.setInputValue(S.weight, numericWeight);
-		}
-	}
-
-	if (item.charges && item.charges > 0) {
-		await automator.setCheckbox(S.hasCharges, true);
-		await delay(300); // wait for charge fields to unlock
-		await automator.setInputValue(S.numberOfCharges, String(item.charges));
-
-		if (item.chargeResetCondition) {
-			await automator.selectOption(
-				S.chargeResetCondition,
-				item.chargeResetCondition
-			);
-		}
-		if (item.chargeResetDescription) {
-			await automator.setInputValue(
-				S.chargeResetDescription,
-				item.chargeResetDescription
-			);
 		}
 	}
 
@@ -157,9 +184,12 @@ export async function submitAndUploadItemImage(
 
 	if (absoluteImagePath) {
 		try {
+			const watermarkText = unidentified ? "?" : undefined;
+
 			const smallAvatar = await createResizedImageTempFile(absoluteImagePath, {
 				maxDimension: 512,
 				quality: 0.85,
+				watermarkText,
 			});
 			if (smallAvatar.isTemp) tempFilesToClean.push(smallAvatar.path);
 
@@ -167,6 +197,7 @@ export async function submitAndUploadItemImage(
 				maxDimension: 1400,
 				quality: 0.85,
 				maxBytes: 4 * 1024 * 1024, // leave room for the small avatar
+				watermarkText,
 			});
 			if (largeAvatar.isTemp) tempFilesToClean.push(largeAvatar.path);
 
@@ -231,19 +262,36 @@ function normalizeDdbMagicItemType(baseType: string): string {
 	return "Wondrous Item";
 }
 
-function buildDescriptionHtml(item: ParsedItemStatblock): string {
+function buildDescriptionHtml(
+	item: ParsedItemStatblock,
+	isWeapon: boolean,
+	options: ItemExportOptions = {}
+): string {
 	const sections: string[] = [];
+	const unidentified = Boolean(options.unidentified);
 
-	if (item.value) {
-		sections.push(`<p><strong>Value:</strong> ${escapeHtml(item.value)}</p>`);
+	if (unidentified) {
+		sections.push(`<p><strong>Rarity:</strong> ?</p>`);
+		sections.push(`<p><strong>Value:</strong> ?</p>`);
+		sections.push(`<p><strong>Attunement:</strong> ?</p>`);
+		sections.push(`<p><strong>Charges:</strong> ?</p>`);
+		if (isWeapon && item.damage) {
+			sections.push(`<p><strong>Damage:</strong> ${escapeHtml(item.damage)}</p>`);
+		}
+	} else {
+		if (item.value) {
+			sections.push(`<p><strong>Value:</strong> ${escapeHtml(item.value)}</p>`);
+		}
+		if (item.damage) {
+			sections.push(`<p><strong>Damage:</strong> ${escapeHtml(item.damage)}</p>`);
+		}
 	}
 
-	if (item.damage) {
-		sections.push(`<p><strong>Damage:</strong> ${escapeHtml(item.damage)}</p>`);
-	}
-
-	if (item.effect) {
-		sections.push(markdownToSimpleHtml(item.effect));
+    if (item.effect) {
+		const effectText = unidentified
+			? redactEffectForUnidentified(item.effect)
+			: item.effect;
+		sections.push(markdownToSimpleHtml(effectText));
 	}
 
 	if (item.flavor) {
@@ -279,7 +327,7 @@ function markdownToSimpleHtml(md: string): string {
 				out.push("<ul>");
 				inList = true;
 			}
-			out.push(`<li>${formatInlineMarkdown(bulletMatch[1])}</li>`);
+			out.push(`<li>${formatInlineMarkdown(bulletMatch[1] ?? "")}</li>`);
 			continue;
 		}
 
@@ -307,4 +355,34 @@ function escapeHtml(text: string): string {
 
 function delay(ms: number): Promise<void> {
 	return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function redactEffectForUnidentified(md: string): string {
+	return md
+		.replace(/\r\n/g, "\n")
+		.split("\n")
+		.map((rawLine) => {
+			// Matches "**Shadow Edge:** ..." or "* **Shadow Edge:** ..."
+			const boldColonInside = rawLine.match(/^(\s*(?:[-*]\s+)?\*\*[^*]+?:\*\*).*$/);
+			if (boldColonInside) {
+				return `${boldColonInside[1]} ?`;
+			}
+
+			// Matches "**Shadow Edge**: ..." or "* **Shadow Edge**: ..."
+			const boldColonOutside = rawLine.match(
+				/^(\s*(?:[-*]\s+)?\*\*[^*]+?\*\*\s*:).*$/
+			);
+			if (boldColonOutside) {
+				return `${boldColonOutside[1]} ?`;
+			}
+
+			// Matches plain "Shadow Edge: ..." or "* Shadow Edge: ..."
+			const plainKey = rawLine.match(/^(\s*(?:[-*]\s+)?[A-Z][^:\n]{0,60}:)\s+.+$/);
+			if (plainKey) {
+				return `${plainKey[1]} ?`;
+			}
+
+			return rawLine;
+		})
+		.join("\n");
 }
