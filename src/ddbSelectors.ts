@@ -20,6 +20,13 @@ export const DDB_SELECTORS = {
 		avatarFileInput: "#field-avatar",
 		largeAvatarFileInput: "#field-large-avatar",
 		saveChangesSubmit: 'button[type="submit"], input[type="submit"]',
+
+        // Post-create edit page (under Additional Information)
+		hasCharges: "#field-has-charges",
+		numberOfCharges: "#field-number-of-charges",
+		chargeResetCondition: "#field-charge-reset-condition",
+		chargeResetDescription: "#field-charge-reset-description",
+		weight: "#field-weight",
 	},
 	monster: {
 		statBlockType: "#field-stat-block-type", // "0" = 5e, "1" = 5.5e

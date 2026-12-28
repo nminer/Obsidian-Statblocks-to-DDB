@@ -72,7 +72,9 @@ export interface ParsedCreatureStatblock extends BaseStatblock {
 	actions: NamedFeature[];
 	bonusActions: NamedFeature[];
 	reactions: NamedFeature[];
-	legendaryActions: NamedFeature[];
+    legendaryActions: NamedFeature[];
+	mythicActions?: NamedFeature[];
+	lairActions?: NamedFeature[];
 }
 
 export type ParsedStatblock = ParsedItemStatblock | ParsedCreatureStatblock;
@@ -224,6 +226,8 @@ function normalizeCreature(
 		bonusActions: asFeatureList(data.bonus_actions),
 		reactions: asFeatureList(data.reactions),
 		legendaryActions: asFeatureList(data.legendary_actions),
+        mythicActions: parseNamedFeatures(data.mythic_actions ?? data.mythicActions),
+	    lairActions: parseNamedFeatures(data.lair_actions ?? data.lairActions),
 	};
 }
 
@@ -362,4 +366,46 @@ function asString(raw: unknown): string | undefined {
 	if (raw === undefined || raw === null) return undefined;
 	const s = String(raw).trim();
 	return s.length > 0 ? s : undefined;
+}
+
+function parseAttunement(raw: unknown): {
+	attunement: boolean;
+	attunementDescription?: string;
+} {
+	if (typeof raw === "boolean") {
+		return { attunement: raw };
+	}
+	if (typeof raw !== "string") {
+		return { attunement: false };
+	}
+
+	const text = raw.trim();
+	if (!text || /^(no|false|none|-|—)$/i.test(text)) {
+		return { attunement: false };
+	}
+
+	// Matches "Yes (by a spellcaster)" or "Yes by a spellcaster"
+	const match = text.match(/^(?:yes|true|required)\s*\(?\s*(.+?)\s*\)?$/i);
+	if (match && match[1]) {
+		return {
+			attunement: true,
+			attunementDescription: match[1].trim(),
+		};
+	}
+
+	return { attunement: true };
+}
+
+function parseNamedFeatures(raw: unknown): NamedFeature[] {
+	if (!Array.isArray(raw)) return [];
+
+	return raw
+		.filter((entry): entry is Record<string, unknown> => {
+			return typeof entry === "object" && entry !== null;
+		})
+		.map((entry) => ({
+			name: String(entry.name ?? "").trim(),
+			desc: String(entry.desc ?? "").trim(),
+		}))
+		.filter((feature) => feature.name.length > 0 || feature.desc.length > 0);
 }

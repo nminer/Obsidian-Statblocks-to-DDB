@@ -128,7 +128,7 @@ private async handleExport(
 
 			if (statblock.kind === "item") {
 				await fillMagicItemCreateForm(this.automator, statblock);
-				await submitAndUploadItemImage(this.automator, imagePath);
+				await submitAndUploadItemImage(this.automator, statblock, imagePath);
 				new Notice(`Created & saved Magic Item "${statblock.name}"`);
 			} else {
 				await fillAndSaveMonsterForm(this.automator, statblock, imagePath);
