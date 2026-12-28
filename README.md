@@ -9,6 +9,7 @@ It drives a standalone Chrome or Microsoft Edge window via the Chrome DevTools P
 ## Features
 
 - **Right-click & Command Palette export:** Export from the active editor, File Explorer, or Command Palette with **Export statblock to D&D Beyond**.
+- **Unidentified Magic Item export:** Use **Export item as Unidentified to D&D Beyond** to create an item with selected details concealed, including a `?`-watermarked image when an image is supplied.
 - **Multi-statblock picker:** Notes with multiple statblocks open a modal so you can pick which entry to export.
 - **Magic Item pipeline:**
   - Automatically clicks **Create from Scratch** and dismisses first-time/confirmation popups.
@@ -63,6 +64,8 @@ For active development, run `npm run dev` and optionally pair it with the Hot Re
 5. Log in to D&D Beyond inside that window when prompted.
    Your session stays saved for future exports.
 6. Wait for the plugin to fill the form, upload resized images (if an `image:` file is found in your vault), and click **Save Changes**.
+
+To create an unidentified Magic Item, choose **Export item as Unidentified to D&D Beyond** from a note's context menu or the Command Palette command **Export item statblock as Unidentified to D&D Beyond**. Only item statblocks are eligible; if a note contains multiple items, choose one in the picker. The exported name gets an `(Unidentified)` suffix, rarity is set to Unknown (or Common if unavailable), and attunement and charges are disabled. The description shows `?` for rarity, value, attunement, and charges; effect lines with a label followed by a colon have their values replaced with `?`. Weapon damage and item weight are retained. If the statblock has an image, the uploaded avatars are watermarked with `?`.
 
 ---
 
